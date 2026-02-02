@@ -8,10 +8,24 @@ import {
   Divider,
   Switch,
 } from "antd";
-import { SkinOutlined } from "@ant-design/icons";
+import { AntCloudOutlined, HomeOutlined } from "@ant-design/icons";
 import * as THREE from "three";
 
 const { Text } = Typography;
+const LOCATIONS = [
+  {
+    key: "khanshatyr",
+    title: "Хан Шатыр",
+    center: [71.40390492594445, 51.132298892538635],
+    zoom: 17.7,
+  },
+  {
+    key: "baiterek",
+    title: "Байтерек",
+    center: [71.43045532242593, 51.12829761334831],
+    zoom: 18,
+  },
+];
 
 function App() {
   const mapRef = useRef(null);
@@ -20,28 +34,86 @@ function App() {
   const cameraRef = useRef(null);
   const rendererRef = useRef(null);
   const particlesRef = useRef(null);
-  const rainRef = useRef(null); // Реф для дождя
+  const rainRef = useRef(null);
+  const fogRef = useRef(null);
+  const leavesRef = useRef(null);
   const animationIdRef = useRef(null);
+
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isSnowing, setIsSnowing] = useState(false);
-  const [isRaining, setIsRaining] = useState(false); // Состояние дождя
+  const [isRaining, setIsRaining] = useState(false);
+  const [isFoggy, setIsFoggy] = useState(false);
+  const [isStorming, setIsStorming] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const reloadWithLocation = ({ center, zoom }) => {
+    const [lng, lat] = center;
+
+    const params = new URLSearchParams({
+      lng,
+      lat,
+      zoom,
+    });
+
+    window.location.href = `?${params.toString()}`;
+  };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const lng = Number(params.get("lng")) || 71.43045532242593;
+    const lat = Number(params.get("lat")) || 51.12829761334831;
+    const zoom = Number(params.get("zoom")) || 18;
     const map = new window.mapgl.Map("container", {
-      center: [71.4304, 51.1282],
-      styleZoom: 18,
+      center: [lng, lat],
+      zoom,
+      disableDragging: true,
+      disableZoomOnScroll: true,
       pitch: 45,
-      key: "bce832da-e063-42bb-a5a6-d6d3d85da3b9",
+      zoomControl: false,
+      style: "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
+      graphicsPreset: "light",
+      key: import.meta.env.VITE_2GIS_KEY,
     });
     mapRef.current = map;
     map.on("move", updateCamera);
-
+    map.setMinPitch(50);
+    map.setMaxPitch(50);
     return () => {
       map.destroy();
       stopWeather();
     };
   }, []);
+
+  useEffect(() => {
+    if (!mapRef.current) return;
+    const map = mapRef.current;
+    const logCoords = () => {
+      const center = map.getCenter();
+      console.log("Координаты карты:", center[0], center[1]);
+    };
+    map.on("move", logCoords);
+    map.on("moveend", logCoords);
+    return () => {
+      map.off("move", logCoords);
+      map.off("moveend", logCoords);
+    };
+  }, []);
+
+  useEffect(() => {
+    let timer;
+    if (isStorming) {
+      const strike = () => {
+        setFlash(true);
+        setTimeout(() => setFlash(false), 100);
+        timer = setTimeout(strike, Math.random() * 5000 + 2000);
+      };
+      strike();
+    } else {
+      setFlash(false);
+    }
+    return () => clearTimeout(timer);
+  }, [isStorming]);
 
   const updateCamera = () => {
     if (!mapRef.current || !cameraRef.current || !rendererRef.current) return;
@@ -51,12 +123,12 @@ function App() {
     const distance = 700;
 
     const phi = THREE.MathUtils.degToRad(90 - pitch);
-    const theta = THREE.MathUtils.degToRad(-rotation);
+    const theta = THREE.MathUtils.degToRad(+rotation);
 
     cameraRef.current.position.set(
       distance * Math.sin(phi) * Math.sin(theta),
       distance * Math.cos(phi),
-      distance * Math.sin(phi) * Math.cos(theta)
+      distance * Math.sin(phi) * Math.cos(theta),
     );
 
     cameraRef.current.lookAt(0, 0, 0);
@@ -73,7 +145,7 @@ function App() {
       75,
       width / height,
       1,
-      5000
+      5000,
     );
 
     rendererRef.current = new THREE.WebGLRenderer({
@@ -88,14 +160,10 @@ function App() {
   const startWeather = () => {
     initScene();
     const scene = sceneRef.current;
+    const loader = new THREE.TextureLoader();
 
-    // --- ЛОГИКА СНЕГА ---
-    // --- ЛОГИКА СНЕГА ---
     if (isSnowing && !particlesRef.current) {
-      const loader = new THREE.TextureLoader();
-      // Загружаем твою картинку
       const snowTexture = loader.load("/snowflake.png");
-
       const snowCount = 10000;
       const geometry = new THREE.BufferGeometry();
       const vertices = [];
@@ -103,50 +171,46 @@ function App() {
         vertices.push(
           Math.random() * 3000 - 1500,
           Math.random() * 2000 - 1000,
-          Math.random() * 3000 - 1500
+          Math.random() * 3000 - 1500,
         );
       }
       geometry.setAttribute(
         "position",
-        new THREE.Float32BufferAttribute(vertices, 3)
+        new THREE.Float32BufferAttribute(vertices, 3),
       );
-
       const material = new THREE.PointsMaterial({
-        size: 10, // Размер снежинки
-        map: snowTexture, // Твоя текстура
+        size: 10,
+        map: snowTexture,
         transparent: true,
         opacity: 0.9,
-        alphaTest: 0.1, // Убирает черные края вокруг картинки
-        depthWrite: false, // Снежинки не будут перекрывать друг друга черными квадратами
-        blending: THREE.NormalBlending, // Обычное наложение, чтобы было видно на белом
+        alphaTest: 0.1,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
       });
-
       particlesRef.current = new THREE.Points(geometry, material);
       scene.add(particlesRef.current);
     }
-    // --- ЛОГИКА ДОЖДЯ ---
-    if (isRaining && !rainRef.current) {
-      const rainCount = 12000;
+
+    if ((isRaining || isStorming) && !rainRef.current) {
+      const rainCount = isStorming ? 15000 : 12000;
       const geometry = new THREE.BufferGeometry();
       const vertices = [];
       for (let i = 0; i < rainCount; i++) {
         vertices.push(
           Math.random() * 3000 - 1500,
           Math.random() * 2000 - 1000,
-          Math.random() * 3000 - 1500
+          Math.random() * 3000 - 1500,
         );
       }
       geometry.setAttribute(
         "position",
-        new THREE.Float32BufferAttribute(vertices, 3)
+        new THREE.Float32BufferAttribute(vertices, 3),
       );
-      // Для дождя используем текстуру или просто маленькие штрихи
       const material = new THREE.PointsMaterial({
-        color: 0x73eefa,
-        size: 4, // Чуть увеличим размер
+        color: isStorming ? 0xffffff : 0x73eefa,
+        size: 4,
         transparent: true,
         opacity: 0.9,
-        // Это заставит частицы "накладываться" ярче
         blending: THREE.AdditiveBlending,
         depthTest: false,
       });
@@ -154,25 +218,73 @@ function App() {
       scene.add(rainRef.current);
     }
 
+    if (isFoggy && !fogRef.current) {
+      const fogTexture = loader.load(
+        "/pngtree-cloud-or-smoke-on-an-isolated-transparent-background-fog-png-png-image_6076505-removebg-preview.png",
+      );
+      const fogCount = 400;
+      const geometry = new THREE.BufferGeometry();
+      const vertices = [];
+      for (let i = 0; i < fogCount; i++) {
+        vertices.push(
+          Math.random() * 4000 - 2000,
+          Math.random() * 500 - 250,
+          Math.random() * 4000 - 2000,
+        );
+      }
+      geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(vertices, 3),
+      );
+      const material = new THREE.PointsMaterial({
+        size: 400,
+        map: fogTexture,
+        transparent: true,
+        opacity: 0.1,
+        depthWrite: false,
+        blending: THREE.NormalBlending,
+      });
+      fogRef.current = new THREE.Points(geometry, material);
+      scene.add(fogRef.current);
+    }
+
     const animate = () => {
-      // Анимация снега
       if (particlesRef.current) {
         const pos = particlesRef.current.geometry.attributes.position.array;
         for (let i = 1; i < pos.length; i += 3) {
-          pos[i] -= 1.5; // Скорость снега
+          pos[i] -= 1.5;
           if (pos[i] < -1000) pos[i] = 1000;
         }
         particlesRef.current.geometry.attributes.position.needsUpdate = true;
       }
 
-      // Анимация дождя
       if (rainRef.current) {
         const pos = rainRef.current.geometry.attributes.position.array;
+        const speed = isStorming ? 20 : 8;
         for (let i = 1; i < pos.length; i += 3) {
-          pos[i] -= 8; // Скорость дождя (быстрее снега)
+          pos[i] -= speed;
           if (pos[i] < -1000) pos[i] = 1000;
         }
         rainRef.current.geometry.attributes.position.needsUpdate = true;
+      }
+
+      if (fogRef.current) {
+        const pos = fogRef.current.geometry.attributes.position.array;
+        for (let i = 0; i < pos.length; i += 3) {
+          pos[i] += 0.2;
+          if (pos[i] > 2000) pos[i] = -2000;
+        }
+        fogRef.current.geometry.attributes.position.needsUpdate = true;
+      }
+
+      if (leavesRef.current) {
+        const pos = leavesRef.current.geometry.attributes.position.array;
+        for (let i = 1; i < pos.length; i += 3) {
+          pos[i] -= 2;
+          pos[i - 1] += Math.sin(pos[i] / 50);
+          if (pos[i] < -1000) pos[i] = 1000;
+        }
+        leavesRef.current.geometry.attributes.position.needsUpdate = true;
       }
 
       updateCamera();
@@ -187,39 +299,95 @@ function App() {
       sceneRef.current.remove(particlesRef.current);
       particlesRef.current = null;
     }
-    if (!isRaining && rainRef.current) {
+    if (!isRaining && !isStorming && rainRef.current) {
       sceneRef.current.remove(rainRef.current);
       rainRef.current = null;
     }
-    if (!isSnowing && !isRaining) {
+    if (!isFoggy && fogRef.current) {
+      sceneRef.current.remove(fogRef.current);
+      fogRef.current = null;
+    }
+
+    if (!isSnowing && !isRaining && !isFoggy && !isStorming) {
       if (animationIdRef.current) cancelAnimationFrame(animationIdRef.current);
       animationIdRef.current = null;
       if (rendererRef.current) rendererRef.current.clear();
     }
   };
 
-  // Эффект для запуска анимации при изменении состояний
   useEffect(() => {
-    if (isSnowing || isRaining) {
+    if (isSnowing || isRaining || isFoggy || isStorming) {
       startWeather();
     } else {
       stopWeather();
     }
-  }, [isSnowing, isRaining]);
+  }, [isSnowing, isRaining, isFoggy, isStorming]);
 
   return (
     <ConfigProvider theme={{ token: { colorPrimary: "#1890ff" } }}>
       <div style={{ width: "100vw", height: "100vh", position: "relative" }}>
-        <div style={{ position: "absolute", top: 20, left: 20, zIndex: 10 }}>
+        {flash && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: "white",
+              opacity: 0.5,
+              zIndex: 100,
+              pointerEvents: "none",
+            }}
+          />
+        )}
+
+        <div
+          style={{
+            position: "absolute",
+            top: 20,
+            left: 20,
+            zIndex: 10,
+            display: "flex",
+            justifyContent: "space-between",
+            gap: "10px",
+          }}
+        >
           <Button
             type="primary"
             size="large"
-            icon={<SkinOutlined />}
+            icon={<AntCloudOutlined />}
             onClick={() => setIsModalOpen(true)}
           >
             Погода
           </Button>
+
+          <Button
+            type="primary"
+            size="large"
+            icon={<HomeOutlined />}
+            onClick={() => setIsLocationModalOpen(true)}
+          >
+            Локация
+          </Button>
         </div>
+
+        <Modal
+          title="Выбор локации"
+          open={isLocationModalOpen}
+          onCancel={() => setIsLocationModalOpen(false)}
+          footer={null}
+        >
+          <Space direction="vertical" style={{ width: "100%" }}>
+            {LOCATIONS.map((loc) => (
+              <Button
+                key={loc.key}
+                block
+                size="large"
+                onClick={() => reloadWithLocation(loc)}
+              >
+                {loc.title}
+              </Button>
+            ))}
+          </Space>
+        </Modal>
 
         <Modal
           title="Настройки"
@@ -235,7 +403,7 @@ function App() {
                 alignItems: "center",
               }}
             >
-              <Text>Снегопад 3D:</Text>
+              <Text>Снег :</Text>
               <Switch
                 checked={isSnowing}
                 onChange={(val) => setIsSnowing(val)}
@@ -248,35 +416,98 @@ function App() {
                 alignItems: "center",
               }}
             >
-              <Text>Дождь 3D:</Text>
+              <Text>Дождь :</Text>
               <Switch
                 checked={isRaining}
                 onChange={(val) => setIsRaining(val)}
               />
             </div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <Text>Гроза :</Text>
+              <Switch
+                checked={isStorming}
+                onChange={(val) => setIsStorming(val)}
+              />
+            </div>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <Text>Туман :</Text>
+              <Switch checked={isFoggy} onChange={(val) => setIsFoggy(val)} />
+            </div>
+
             <Divider />
             <Button
               block
               onClick={() =>
                 mapRef.current.setStyleById(
-                  "e05ac437-fcc2-4845-ad74-b1de9ce07555"
+                  "7eda8a8f-6df9-4daa-979a-f7d225d63fdf",
                 )
               }
             >
-              Зима
+              Ночь
             </Button>
             <Button
               block
               onClick={() =>
                 mapRef.current.setStyleById(
-                  "c080bb6a-8134-4993-93a1-5b4d8c36a59b"
+                  "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
                 )
               }
             >
-              Лето
+              День
             </Button>
           </Space>
         </Modal>
+
+        {(isRaining || isStorming) && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(17, 64, 150, 0.15), rgba(4, 20, 53, 0.25))",
+              pointerEvents: "none",
+              zIndex: 4,
+              transition: "opacity 0.5s ease",
+            }}
+          />
+        )}
+        {isSnowing && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background:
+                "linear-gradient(180deg, rgba(209, 225, 255, 0.15), rgba(61, 61, 61, 0.25))",
+              pointerEvents: "none",
+              zIndex: 4,
+              transition: "opacity 0.5s ease",
+            }}
+          />
+        )}
+        {isFoggy && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "rgba(255, 255, 255, 0.1)",
+              backdropFilter: "blur(2px)",
+              pointerEvents: "none",
+              zIndex: 4,
+            }}
+          />
+        )}
 
         <div id="container" style={{ width: "100%", height: "100%" }}></div>
         <canvas
