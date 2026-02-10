@@ -27,6 +27,58 @@ const LOCATIONS = [
   },
 ];
 
+const MAP_STYLES = [
+  {
+    key: "day",
+    label: "Лето · День",
+    styleId: "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
+  },
+  {
+    key: "night",
+    label: "Лето · Ночь",
+    styleId: "7eda8a8f-6df9-4daa-979a-f7d225d63fdf",
+  },
+  {
+    key: "winter-day",
+    label: "Зима · День",
+    styleId: "90190cdb-f8e2-467a-a507-0f61dcf7cf92",
+  },
+  {
+    key: "winter-night",
+    label: "Зима · Ночь",
+    styleId: "9efcaec3-30a8-4997-a0d8-ae57b5e37357",
+  },
+];
+
+const BUILDINGS = [
+  {
+    id: "9570784863375320",
+    name: "Хан Шатыр, торгово-развлекательный комплекс",
+    address: "​Проспект Туран, 37",
+    phone: ["+7 (7172) 57‒26‒26"],
+    website: "https://khanshatyr.com",
+    description:
+      "Торгово-развлекательный центр «Хан Шатыр» — самое большое здание-шатёр в мире. Кроме привычных магазинов, кафе и кинотеатра найдёте внутри настоящий пляж. Этот пляж — не что иное, как крытый аквапарк с песком, бассейнами и водными горками. Если вас настигнет непогода — забегайте сюда. В Sky Beach (так называется аквапарк) круглый год +30 °С.",
+    photos: [
+      "https://visitnursultan.kz/upload/iblock/b51/cmwetnyxi2r61bnnxea21eu59y6c0y40.jpg",
+      "https://architime.ru/specarch/foster_and_partners_1/2.jpg",
+    ],
+  },
+  {
+    id: "9570836438718935",
+    name: `Площадь у монумента "Байтерек"`,
+    address: "Бульвар Нуржол, 14",
+    phone: ["+7 (7172) 44‒64‒72"],
+    website: "https://www.instagram.com/baiterek_monument",
+    description:
+      "Байтерек — это мифологическое Дерево жизни. Его корни удерживают землю, а ветви подпирают небо. Шар в кроне дерева — солнце, или яйцо священной птицы Самрук. Монумент возвели как символ переноса столицы из Алматы в Акмолу. Наверху оборудовали крытую смотровую площадку. Внутри установили художественную композицию «Заботливые руки» с оттиском ладони президента. Композиция находится на высоте 97 метров, что намекает на 1997-й — год, когда город получил столичный статус.",
+    photos: [
+      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTsZILNJUJhpt1gGGkO8ccHjWZqPCjZidhPlw&s",
+      "https://avatars.mds.yandex.net/get-altay/11373142/2a00000190441eb21c25fb39cea5fae3edb3/orig",
+    ],
+  },
+];
+
 function App() {
   const mapRef = useRef(null);
   const canvasRef = useRef(null);
@@ -59,6 +111,80 @@ function App() {
     window.location.href = `?${params.toString()}`;
   };
 
+  function showModal(building) {
+    const data = BUILDINGS.find((b) => b.id === building.id) || building;
+    console.log(data.id);
+    Modal.info({
+      title: data.name || "Здание",
+      centered: true,
+      maskClosable: true,
+      closable: true,
+      okText: "Закрыть",
+      style: { top: 20 },
+      maskStyle: { backgroundColor: "rgba(0, 0, 0, 0.5)" },
+      bodyStyle: {
+        maxHeight: "80vh",
+        overflowY: "auto",
+        padding: "24px",
+        backgroundColor: "rgba(255, 255, 255, 0.95)",
+        borderRadius: "8px",
+      },
+      width: 800,
+      content: (
+        <div>
+          {data.address && <p>Адрес: {data.address}</p>}
+          {data.phone && <p>Телефон: {data.phone.join(", ")}</p>}
+          {data.website && (
+            <p>
+              Сайт:{" "}
+              <a href={data.website} target="_blank">
+                {data.website}
+              </a>
+            </p>
+          )}
+          {data.description && <p>Описание: {data.description}</p>}
+          {data.photos && data.photos.length > 0 && (
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+              {data.photos.map((url, i) => (
+                <img
+                  key={i}
+                  src={url}
+                  alt={data.name}
+                  style={{ width: "calc(50% - 5px)", borderRadius: 4 }}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      ),
+    });
+  }
+
+  const visibility = isFoggy ? "0.5–1 км" : isStorming ? "2–4 км" : "10+ км";
+
+  const humidity = isRaining || isStorming ? "90%" : isFoggy ? "80%" : "45%";
+
+  const precipitation = isSnowing
+    ? "Снег"
+    : isRaining
+      ? "Дождь"
+      : isStorming
+        ? "Ливень"
+        : "Нет";
+
+  const Weather = isStorming
+    ? "Гроза"
+    : isRaining
+      ? "Дождь"
+      : isSnowing
+        ? "Снег"
+        : isFoggy
+          ? "Туман"
+          : "Ясно";
+
+  const temperature =
+    isRaining || isStorming || isSnowing ? "-10" : isFoggy ? "+5" : "45%";
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const lng = Number(params.get("lng")) || 71.43045532242593;
@@ -79,6 +205,21 @@ function App() {
     map.on("move", updateCamera);
     map.setMinPitch(50);
     map.setMaxPitch(50);
+    map.on("click", (e) => {
+      const [lng, lat] = e.lngLat;
+
+      fetch(
+        `https://catalog.api.2gis.com/3.0/items?point=${lng},${lat}&key=${import.meta.env.VITE_2GIS_KEY}`,
+      )
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.result.items.length > 0) {
+            showModal(data.result.items[0]);
+          }
+        })
+        .catch(console.error);
+    });
+
     return () => {
       map.destroy();
       stopWeather();
@@ -260,7 +401,7 @@ function App() {
 
       if (rainRef.current) {
         const pos = rainRef.current.geometry.attributes.position.array;
-        const speed = isStorming ? 20 : 8;
+        const speed = isStorming ? 20 : 15;
         for (let i = 1; i < pos.length; i += 3) {
           pos[i] -= speed;
           if (pos[i] < -1000) pos[i] = 1000;
@@ -447,29 +588,49 @@ function App() {
             </div>
 
             <Divider />
-            <Button
-              block
-              onClick={() =>
-                mapRef.current.setStyleById(
-                  "7eda8a8f-6df9-4daa-979a-f7d225d63fdf",
-                )
-              }
-            >
-              Ночь
-            </Button>
-            <Button
-              block
-              onClick={() =>
-                mapRef.current.setStyleById(
-                  "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
-                )
-              }
-            >
-              День
-            </Button>
+            <Space direction="vertical" style={{ width: "100%" }}>
+              {MAP_STYLES.map((style) => (
+                <Button
+                  key={style.key}
+                  block
+                  onClick={() => {
+                    mapRef.current?.setStyleById(style.styleId);
+                  }}
+                >
+                  {style.label}
+                </Button>
+              ))}
+            </Space>
           </Space>
         </Modal>
 
+        <div
+          style={{
+            position: "absolute",
+            top: 20,
+            right: 20,
+            zIndex: 10,
+            color: "white",
+            backgroundColor: "rgba(0,0,0,0.5)",
+            padding: "10px",
+            borderRadius: "5px",
+            fontSize: "16px",
+          }}
+        >
+          <div
+            style={{
+              fontWeight: 600,
+              marginBottom: 6,
+            }}
+          >
+            Погода сейчас
+          </div>
+          <div style={{ marginBottom: 6 }}>Состояние: {Weather}</div>
+          <div style={{ marginBottom: 6 }}>Температура: {temperature}°C</div>
+          <div style={{ marginBottom: 6 }}>Видимость: {visibility}</div>
+          <div style={{ marginBottom: 6 }}>Влажность: {humidity}</div>
+          <div style={{ marginBottom: 6 }}>Осадки: {precipitation}</div>
+        </div>
         {(isRaining || isStorming) && (
           <div
             style={{
