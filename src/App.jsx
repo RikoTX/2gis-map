@@ -203,8 +203,8 @@ function App() {
     });
     mapRef.current = map;
     map.on("move", updateCamera);
-    map.setMinPitch(50);
-    map.setMaxPitch(50);
+    // map.setMinPitch(50);
+    // map.setMaxPitch(50);
     map.on("click", (e) => {
       const [lng, lat] = e.lngLat;
 
@@ -263,7 +263,7 @@ function App() {
     const rotation = map.getRotation();
     const distance = 700;
 
-    const phi = THREE.MathUtils.degToRad(90 - pitch);
+    const phi = THREE.MathUtils.degToRad(pitch);
     const theta = THREE.MathUtils.degToRad(+rotation);
 
     cameraRef.current.position.set(
@@ -304,7 +304,7 @@ function App() {
     const loader = new THREE.TextureLoader();
 
     if (isSnowing && !particlesRef.current) {
-      const snowTexture = loader.load("/snowflake.png");
+      const snowTexture = loader.load("/pngimg.com - snowflakes_PNG7576.png");
       const snowCount = 10000;
       const geometry = new THREE.BufferGeometry();
       const vertices = [];
