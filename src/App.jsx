@@ -7,6 +7,7 @@ import {
   ConfigProvider,
   Divider,
   Switch,
+  Checkbox,
 } from "antd";
 import { AntCloudOutlined, HomeOutlined } from "@ant-design/icons";
 import * as THREE from "three";
@@ -90,7 +91,7 @@ function App() {
   const fogRef = useRef(null);
   const leavesRef = useRef(null);
   const animationIdRef = useRef(null);
-
+  const [flooding, setflooding] = useState(false);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -455,7 +456,15 @@ function App() {
       if (rendererRef.current) rendererRef.current.clear();
     }
   };
+  useEffect(() => {
+    if (!mapRef.current) return;
 
+    mapRef.current.setStyleById(
+      flooding
+        ? "f1291b04-85ec-45e9-a867-0ac93e426d98" // Зима · День
+        : "2e1f110b-01f3-4e73-8461-c86b46a00eb2", // Лето · День
+    );
+  }, [flooding]);
   useEffect(() => {
     if (isSnowing || isRaining || isFoggy || isStorming) {
       startWeather();
@@ -586,7 +595,12 @@ function App() {
               <Text>Туман :</Text>
               <Switch checked={isFoggy} onChange={(val) => setIsFoggy(val)} />
             </div>
-
+            <Checkbox
+              checked={flooding}
+              onChange={(e) => setflooding(e.target.checked)}
+            >
+              Затопление
+            </Checkbox>
             <Divider />
             <Space direction="vertical" style={{ width: "100%" }}>
               {MAP_STYLES.map((style) => (
