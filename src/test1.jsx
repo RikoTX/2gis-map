@@ -11,8 +11,19 @@ import {
 } from "antd";
 import { AntCloudOutlined, HomeOutlined } from "@ant-design/icons";
 import * as THREE from "three";
-
 const { Text } = Typography;
+const { GltfPlugin } = window;
+const models = [
+  {
+    modelId: "03a234cb",
+    modelUrl: "1437567dff9d4d4dbf01ea78f03e3f00.glb",
+    coordinates: [71.43046369551509, 51.128304704890155],
+    rotateZ: -15,
+    scale: 2,
+    interactive: true,
+  },
+];
+
 const LOCATIONS = [
   {
     key: "khanshatyr",
@@ -32,7 +43,7 @@ const MAP_STYLES = [
   {
     key: "day",
     label: "Лето · День",
-    styleId: "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
+    styleId: "f334c120-9b3c-44d1-949e-e4d0508b2836",
   },
   {
     key: "night",
@@ -203,12 +214,29 @@ function App() {
       // disableZoomOnScroll: true,
       pitch: 45,
       zoomControl: false,
-      style: "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
+      style: "f334c120-9b3c-44d1-949e-e4d0508b2836",
       graphicsPreset: "light",
       key: import.meta.env.VITE_2GIS_KEY,
     });
     mapRef.current = map;
     map.on("move", updateCamera);
+    const plugin = new mapgl.GltfPlugin(map, {
+      hoverOptions: {
+        color: "#ff000088",
+      },
+      labelGroupDefaults: {
+        fontSize: 16,
+      },
+      modelsBaseUrl: "https://example.com/s3_storage/gltf_models",
+      modelsLoadStrategy: "dontWaitAll",
+      floorsControl: {
+        position: "centerLeft",
+      },
+      groundCoveringColor: "#000000CC",
+      zIndex: 5,
+    });
+    plugin.addModels(models);
+
     // map.setMinPitch(50);
     // map.setMaxPitch(50);
     map.on("click", (e) => {
