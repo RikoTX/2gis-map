@@ -11,6 +11,9 @@ import {
 } from "antd";
 import { AntCloudOutlined, HomeOutlined } from "@ant-design/icons";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js"; // Для реалистичных отражений
+
 const { Text } = Typography;
 const { GltfPlugin } = window;
 const models = [
@@ -104,7 +107,6 @@ function App() {
   const animationIdRef = useRef(null);
   const floodRef = useRef(null);
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
-  const [floodCenter, setFloodCenter] = useState(null);
   const [floodRadius, setFloodRadius] = useState(300);
   const [floodHeight, setFloodHeight] = useState(0);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -113,6 +115,7 @@ function App() {
   const [isFoggy, setIsFoggy] = useState(false);
   const [isStorming, setIsStorming] = useState(false);
   const [flash, setFlash] = useState(false);
+  const floodCoords = { lng: 71.4335, lat: 51.1313 };
   const reloadWithLocation = ({ center, zoom }) => {
     const [lng, lat] = center;
 
@@ -123,6 +126,37 @@ function App() {
     });
 
     window.location.href = `?${params.toString()}`;
+  };
+
+  const loadModel = (modelUrl) => {
+    if (!sceneRef.current) initScene();
+
+    const loader = new GLTFLoader();
+    loader.load(modelUrl, (gltf) => {
+      const model = gltf.scene;
+
+      const center = mapRef.current.getCenter();
+      const { x, z } = mapToWorld(center[0], center[1]);
+      model.position.set(x, 0, z);
+
+      const scaleValue = 61;
+      model.scale.set(scaleValue, scaleValue, scaleValue);
+
+      model.rotation.y = THREE.MathUtils.degToRad(-15);
+
+      model.traverse((child) => {
+        if (child.isMesh) {
+          child.castShadow = true;
+          child.receiveShadow = true;
+          if (child.material) {
+            child.material.envMapIntensity = 1.5;
+            child.material.needsUpdate = true;
+          }
+        }
+      });
+
+      sceneRef.current.add(model);
+    });
   };
 
   function showModal(building) {
@@ -210,8 +244,8 @@ function App() {
     const map = new window.mapgl.Map("container", {
       center: [lng, lat],
       zoom,
-      // disableDragging: true,
-      // disableZoomOnScroll: true,
+      disableDragging: true,
+      disableZoomOnScroll: true,
       pitch: 45,
       zoomControl: false,
       style: "f334c120-9b3c-44d1-949e-e4d0508b2836",
@@ -220,41 +254,8 @@ function App() {
     });
     mapRef.current = map;
     map.on("move", updateCamera);
-    const plugin = new mapgl.GltfPlugin(map, {
-      hoverOptions: {
-        color: "#ff000088",
-      },
-      labelGroupDefaults: {
-        fontSize: 16,
-      },
-      modelsBaseUrl: "https://example.com/s3_storage/gltf_models",
-      modelsLoadStrategy: "dontWaitAll",
-      floorsControl: {
-        position: "centerLeft",
-      },
-      groundCoveringColor: "#000000CC",
-      zIndex: 5,
-    });
-    plugin.addModels(models);
-
     // map.setMinPitch(50);
     // map.setMaxPitch(50);
-    map.on("click", (e) => {
-      const [lng, lat] = e.lngLat;
-      setFloodCenter({ lng, lat });
-
-      fetch(
-        `https://catalog.api.2gis.com/3.0/items?point=${lng},${lat}&key=${import.meta.env.VITE_2GIS_KEY}`,
-      )
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.result.items.length > 0) {
-            showModal(data.result.items[0]);
-          }
-        })
-        .catch(console.error);
-    });
-
     return () => {
       map.destroy();
       stopWeather();
@@ -262,7 +263,7 @@ function App() {
   }, []);
   useEffect(() => {
     updateFlood();
-  }, [floodCenter, floodRadius, floodHeight]);
+  }, [floodCoords, floodRadius, floodHeight]);
   useEffect(() => {
     if (!mapRef.current) return;
     const map = mapRef.current;
@@ -277,7 +278,10 @@ function App() {
       map.off("moveend", logCoords);
     };
   }, []);
-
+  useEffect(() => {
+    if (!mapRef.current) return;
+    loadModel("/1437567dff9d4d4dbf01ea78f03e3f00.glb");
+  }, [mapRef.current]);
   useEffect(() => {
     let timer;
     if (isStorming) {
@@ -310,26 +314,23 @@ function App() {
   };
   const updateCamera = () => {
     if (!mapRef.current || !cameraRef.current || !rendererRef.current) return;
+
     const map = mapRef.current;
     const pitch = map.getPitch();
     const rotation = map.getRotation();
     const distance = 700;
 
     const phi = THREE.MathUtils.degToRad(pitch);
-    const theta = THREE.MathUtils.degToRad(+rotation);
+    const theta = THREE.MathUtils.degToRad(rotation);
 
     cameraRef.current.position.set(
       distance * Math.sin(phi) * Math.sin(theta),
       distance * Math.cos(phi),
       distance * Math.sin(phi) * Math.cos(theta),
     );
-    if (floodRef.current && floodCenter) {
-      floodRef.current.position.set(0, floodHeight / 2, 0);
-    }
+
     cameraRef.current.lookAt(0, 0, 0);
-    if (sceneRef.current) {
-      rendererRef.current.render(sceneRef.current, cameraRef.current);
-    }
+    rendererRef.current.render(sceneRef.current, cameraRef.current);
   };
   useEffect(() => {
     const loop = () => {
@@ -345,7 +346,9 @@ function App() {
     const width = canvasRef.current.clientWidth;
     const height = canvasRef.current.clientHeight;
 
-    sceneRef.current = new THREE.Scene();
+    const scene = new THREE.Scene();
+    sceneRef.current = scene;
+
     cameraRef.current = new THREE.PerspectiveCamera(
       75,
       width / height,
@@ -353,85 +356,72 @@ function App() {
       5000,
     );
 
-    rendererRef.current = new THREE.WebGLRenderer({
+    const renderer = new THREE.WebGLRenderer({
       canvas: canvasRef.current,
       alpha: true,
       antialias: true,
     });
-    rendererRef.current.setSize(width, height);
-    rendererRef.current.setPixelRatio(window.devicePixelRatio);
+
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.2;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    rendererRef.current = renderer;
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileEquirectangularShader();
+    const envScene = new RoomEnvironment();
+    const envTexture = pmremGenerator.fromScene(envScene).texture;
+    scene.environment = envTexture;
+
+    const ambient = new THREE.AmbientLight(0xffffff, 1.0);
+    scene.add(ambient);
+
+    const light = new THREE.DirectionalLight(0xffffff, 2.5);
+    light.position.set(300, 500, 500);
+    scene.add(light);
   };
 
   const updateFlood = () => {
-    if (!floodCenter) return;
+    if (!floodCoords || !sceneRef.current) return;
 
-    initScene();
+    if (!sceneRef.current) initScene();
+
     const scene = sceneRef.current;
-    const { x, z } = mapToWorld(floodCenter.lng, floodCenter.lat);
+    const { x, z } = mapToWorld(floodCoords.lng, floodCoords.lat);
 
-    if (!floodRef.current) {
-      const geometry = new THREE.CylinderGeometry(
-        floodRadius,
-        floodRadius,
-        floodHeight,
-        64,
-      );
-
-      const material = new THREE.MeshBasicMaterial({
-        color: 0x1e90ff,
-        transparent: true,
-        opacity: 0.4,
-        depthWrite: false,
-      });
-
-      floodRef.current = new THREE.Mesh(geometry, material);
-      scene.add(floodRef.current);
+    if (floodRef.current) {
+      scene.remove(floodRef.current);
+      if (floodRef.current.geometry) floodRef.current.geometry.dispose();
+      if (floodRef.current.material) floodRef.current.material.dispose();
     }
 
-    floodRef.current.position.set(x, floodHeight / 2, z);
-
-    floodRef.current.geometry.dispose();
-    floodRef.current.geometry = new THREE.CylinderGeometry(
+    const geometry = new THREE.CylinderGeometry(
       floodRadius,
       floodRadius,
       floodHeight,
       64,
     );
+
+    const material = new THREE.MeshStandardMaterial({
+      color: "#022C45",
+      transparent: true,
+      opacity: 0.4,
+      roughness: 0.1,
+      metalness: 0.2,
+    });
+
+    const newFloodMesh = new THREE.Mesh(geometry, material);
+    newFloodMesh.position.set(x, floodHeight / 2, z);
+
+    scene.add(newFloodMesh);
+    floodRef.current = newFloodMesh;
   };
 
   const startWeather = () => {
     initScene();
     const scene = sceneRef.current;
-    const loader = new THREE.TextureLoader();
-
-    if (isSnowing && !particlesRef.current) {
-      const snowTexture = loader.load("/pngimg.com - snowflakes_PNG7576.png");
-      const snowCount = 10000;
-      const geometry = new THREE.BufferGeometry();
-      const vertices = [];
-      for (let i = 0; i < snowCount; i++) {
-        vertices.push(
-          Math.random() * 3000 - 1500,
-          Math.random() * 2000 - 1000,
-          Math.random() * 3000 - 1500,
-        );
-      }
-      geometry.setAttribute(
-        "position",
-        new THREE.Float32BufferAttribute(vertices, 3),
-      );
-      const material = new THREE.PointsMaterial({
-        size: 10,
-        map: snowTexture,
-        transparent: true,
-        opacity: 0.9,
-        alphaTest: 0.1,
-        depthWrite: false,
-        blending: THREE.NormalBlending,
-      });
-      particlesRef.current = new THREE.Points(geometry, material);
-      scene.add(particlesRef.current);
-    }
 
     if ((isRaining || isStorming) && !rainRef.current) {
       const rainCount = isStorming ? 15000 : 12000;
@@ -461,6 +451,7 @@ function App() {
     }
 
     if (isFoggy && !fogRef.current) {
+      const loader = new THREE.TextureLoader();
       const fogTexture = loader.load(
         "/pngtree-cloud-or-smoke-on-an-isolated-transparent-background-fog-png-png-image_6076505-removebg-preview.png",
       );
@@ -488,6 +479,27 @@ function App() {
       });
       fogRef.current = new THREE.Points(geometry, material);
       scene.add(fogRef.current);
+    }
+
+    if (isSnowing && !particlesRef.current) {
+      const geo = new THREE.BufferGeometry();
+      const verts = [];
+      for (let i = 0; i < 10000; i++)
+        verts.push(
+          Math.random() * 3000 - 1500,
+          Math.random() * 1000,
+          Math.random() * 3000 - 1500,
+        );
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      particlesRef.current = new THREE.Points(
+        geo,
+        new THREE.PointsMaterial({
+          color: 0xffffff,
+          size: 3,
+          transparent: true,
+        }),
+      );
+      scene.add(particlesRef.current);
     }
 
     const animate = () => {
@@ -731,7 +743,7 @@ function App() {
           <div style={{ marginBottom: 6 }}>Видимость: {visibility}</div>
           <div style={{ marginBottom: 6 }}>Влажность: {humidity}</div>
           <div style={{ marginBottom: 6 }}>Осадки: {precipitation}</div>
-          <Text>Радиус</Text>
+          <Text style={{ color: "#fff" }}>Радиус</Text>
           <Slider
             min={50}
             max={1000}
@@ -740,7 +752,7 @@ function App() {
             onChange={setFloodRadius}
           />
 
-          <Text>Высота воды</Text>
+          <Text style={{ color: "#fff" }}>Высота воды</Text>
           <Slider
             min={0}
             max={30}
