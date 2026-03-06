@@ -215,7 +215,6 @@ function App() {
         })
         .catch(console.error);
     });
-    // Функция создания плагина
     const initGltfPlugin = () => {
       if (!window.mapgl.GltfPlugin) {
         setTimeout(initGltfPlugin, 100);
@@ -377,11 +376,10 @@ function App() {
     canvas.height = 64;
     const context = canvas.getContext("2d");
 
-    // Рисуем радиальный градиент (от центра к краям)
     const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
-    gradient.addColorStop(0, "rgba(255, 255, 255, 1)"); // В центре белый
-    gradient.addColorStop(0.2, "rgba(255, 255, 255, 0.5)"); // Чуть прозрачнее
-    gradient.addColorStop(1, "rgba(255, 255, 255, 0)"); // К краям полностью прозрачный
+    gradient.addColorStop(0, "rgba(255, 255, 255, 1)");
+    gradient.addColorStop(0.2, "rgba(255, 255, 255, 0.5)");
+    gradient.addColorStop(1, "rgba(255, 255, 255, 0)");
 
     context.fillStyle = gradient;
     context.fillRect(0, 0, 64, 64);
