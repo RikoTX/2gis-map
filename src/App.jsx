@@ -31,7 +31,7 @@ const MAP_STYLES = [
   {
     key: "day",
     label: "Лето · День",
-    styleId: "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
+    styleId: "faa3471a-6349-43ad-af33-0df9f30a7b94",
   },
   {
     key: "night",
@@ -90,6 +90,7 @@ function App() {
   const fogRef = useRef(null);
   const leavesRef = useRef(null);
   const animationIdRef = useRef(null);
+  const pluginRef = useRef(null);
 
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
 
@@ -190,21 +191,16 @@ function App() {
     const lng = Number(params.get("lng")) || 71.43045532242593;
     const lat = Number(params.get("lat")) || 51.12829761334831;
     const zoom = Number(params.get("zoom")) || 18;
+
     const map = new window.mapgl.Map("container", {
       center: [lng, lat],
       zoom,
-      disableDragging: true,
-      disableZoomOnScroll: true,
       pitch: 45,
-      zoomControl: false,
-      style: "2e1f110b-01f3-4e73-8461-c86b46a00eb2",
-      graphicsPreset: "light",
+      style: "faa3471a-6349-43ad-af33-0df9f30a7b94",
       key: import.meta.env.VITE_2GIS_KEY,
     });
     mapRef.current = map;
-    map.on("move", updateCamera);
-    // map.setMinPitch(50);
-    // map.setMaxPitch(50);
+    map.patchStyleState({ terrainEnabled: true });
     map.on("click", (e) => {
       const [lng, lat] = e.lngLat;
 
@@ -219,12 +215,90 @@ function App() {
         })
         .catch(console.error);
     });
+    // Функция создания плагина
+    const initGltfPlugin = () => {
+      if (!window.mapgl.GltfPlugin) {
+        setTimeout(initGltfPlugin, 100);
+        return;
+      }
 
+      const plugin = new window.mapgl.GltfPlugin(map, {
+        modelsLoadStrategy: "dontWaitAll",
+        ambientLight: { color: "#ffffff", intensity: 10 },
+        directionalLight: {
+          color: "#ffffff",
+          intensity: 8,
+          direction: [1, 1, -1],
+        },
+      });
+
+      pluginRef.current = plugin;
+
+      updateWeatherModel();
+    };
+
+    map.once("styleload", initGltfPlugin);
+    map.on("move", updateCamera);
     return () => {
       map.destroy();
       stopWeather();
     };
   }, []);
+
+  const updateWeatherModel = () => {
+    if (!pluginRef.current) return;
+
+    const plugin = pluginRef.current;
+    const modelId = "weather_visual_model";
+
+    try {
+      plugin.removeModel(modelId);
+    } catch (e) {
+      console.log(e);
+    }
+
+    let modelConfig = {
+      url: "/models/low_poly_-_puddle.glb",
+      coords: [71.43045532242593, 51.12899761334831, 2],
+      scale: 0.2,
+    };
+
+    if (isSnowing) {
+      modelConfig = {
+        url: "/models/low_poly_-_puddle.glb",
+        coords: [71.43045532242593, 51.12899761334831, 2],
+        scale: 0.2,
+      };
+    } else if (isRaining || isStorming) {
+      modelConfig = {
+        url: "/models/low_poly_-_puddle.glb",
+        coords: [71.43045532242593, 51.12899761334831, 2],
+        scale: 0.3,
+      };
+    } else if (isFoggy) {
+      modelConfig = {
+        url: "/models/low_poly_-_puddle.glb",
+        coords: [71.43045532242593, 51.12899761334831, 2],
+        scale: 0.3,
+      };
+    }
+
+    plugin
+      .addModel({
+        modelId: modelId,
+        modelUrl: modelConfig.url,
+        coordinates: modelConfig.coords,
+        elevationMode: "relativeToGround",
+        scale: modelConfig.scale,
+        rotateZ: 0,
+        interactive: true,
+      })
+      .then(() => console.log("Модель обновлена для:", Weather));
+  };
+
+  useEffect(() => {
+    updateWeatherModel();
+  }, [isSnowing, isRaining, isStorming, isFoggy]);
 
   useEffect(() => {
     if (!mapRef.current) return;
@@ -297,14 +371,30 @@ function App() {
     rendererRef.current.setSize(width, height);
     rendererRef.current.setPixelRatio(window.devicePixelRatio);
   };
+  const createSoftCircleTexture = () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const context = canvas.getContext("2d");
 
+    // Рисуем радиальный градиент (от центра к краям)
+    const gradient = context.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gradient.addColorStop(0, "rgba(255, 255, 255, 1)"); // В центре белый
+    gradient.addColorStop(0.2, "rgba(255, 255, 255, 0.5)"); // Чуть прозрачнее
+    gradient.addColorStop(1, "rgba(255, 255, 255, 0)"); // К краям полностью прозрачный
+
+    context.fillStyle = gradient;
+    context.fillRect(0, 0, 64, 64);
+
+    return new THREE.CanvasTexture(canvas);
+  };
   const startWeather = () => {
     initScene();
     const scene = sceneRef.current;
     const loader = new THREE.TextureLoader();
 
     if (isSnowing && !particlesRef.current) {
-      const snowTexture = loader.load("/pngimg.com - snowflakes_PNG7576.png");
+      const snowTexture = createSoftCircleTexture();
       const snowCount = 10000;
       const geometry = new THREE.BufferGeometry();
       const vertices = [];
@@ -320,13 +410,12 @@ function App() {
         new THREE.Float32BufferAttribute(vertices, 3),
       );
       const material = new THREE.PointsMaterial({
-        size: 10,
+        size: 15,
         map: snowTexture,
         transparent: true,
-        opacity: 0.9,
-        alphaTest: 0.1,
+        opacity: 0.7,
         depthWrite: false,
-        blending: THREE.NormalBlending,
+        blending: THREE.AdditiveBlending,
       });
       particlesRef.current = new THREE.Points(geometry, material);
       scene.add(particlesRef.current);
