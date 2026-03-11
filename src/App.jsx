@@ -383,15 +383,15 @@ function App() {
         {
           modelId: "weather_model_1",
           modelUrl: "/models/low_poly_-_puddle.glb",
-          coordinates: [71.43045532242593, 51.12899761334831],
+          coordinates: [71.43045532242593, 51.12899761334831, 1],
           scale: 0.3,
           elevationMode: "relativeToGround",
         },
         {
           modelId: "weather_model_2",
           modelUrl: "/models/low_poly_-_puddle.glb",
-          coordinates: [71.43045532242593, 51.12699761334831],
-          scale: 4,
+          coordinates: [71.43045532242593, 51.12699761334831, 2],
+          scale: 0.3,
           elevationMode: "relativeToGround",
         },
       ];
