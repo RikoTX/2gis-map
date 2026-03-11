@@ -7,8 +7,13 @@ import {
   ConfigProvider,
   Divider,
   Switch,
+  Spin,
 } from "antd";
-import { AntCloudOutlined, HomeOutlined } from "@ant-design/icons";
+import {
+  AntCloudOutlined,
+  HomeOutlined,
+  LoadingOutlined,
+} from "@ant-design/icons";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 
@@ -92,6 +97,7 @@ const WEATHER_MODEL_IDS = [
 function App() {
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [isSnowing, setIsSnowing] = useState(false);
   const [isRaining, setIsRaining] = useState(false);
   const [isFoggy, setIsFoggy] = useState(false);
@@ -308,19 +314,14 @@ function App() {
 
     setTimeout(() => {
       scene.remove(lightning);
-      lightning.traverse((child) => {
-        if (child.isMesh) {
-          child.geometry.dispose();
-          child.material.dispose();
-        }
-      });
     }, 150);
   };
 
-  const updateWeatherModel = () => {
+  const updateWeatherModel = async () => {
     if (!pluginRef.current) return;
 
     const plugin = pluginRef.current;
+    setIsLoading(true);
 
     WEATHER_MODEL_IDS.forEach((id) => {
       try {
@@ -446,15 +447,14 @@ function App() {
       modelsToLoad = [];
     }
 
-    if (modelsToLoad.length > 0) {
-      plugin
-        .addModels(modelsToLoad)
-        .then(() => {
-          console.log(modelsToLoad.length);
-        })
-        .catch((err) => {
-          console.error(err);
-        });
+    try {
+      if (modelsToLoad.length > 0) {
+        await plugin.addModels(modelsToLoad);
+      }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -597,9 +597,7 @@ function App() {
         const x = Math.random() * 4000 - 2000;
         const y = Math.random() * 1000 - 500;
         const z = Math.random() * 3000 - 1500;
-
-        positions.push(x, y, z);
-        positions.push(x + 100, y, z);
+        positions.push(x, y, z, x + 100, y, z);
       }
 
       geometry.setAttribute(
@@ -776,7 +774,45 @@ function App() {
 
   return (
     <ConfigProvider theme={{ token: { colorPrimary: "#1890ff" } }}>
-      <div style={{ width: "100vw", height: "100vh", position: "relative" }}>
+      <div
+        style={{
+          width: "100vw",
+          height: "100vh",
+          position: "relative",
+          overflow: "hidden",
+        }}
+      >
+        {isLoading && (
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              backgroundColor: "#000000",
+              zIndex: 9999,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "center",
+              alignItems: "center",
+            }}
+          >
+            <Spin
+              indicator={<LoadingOutlined style={{ fontSize: 48 }} spin />}
+            />
+            <Text
+              style={{
+                marginTop: 20,
+                fontSize: 18,
+                fontWeight: 500,
+                color: "white",
+              }}
+            >
+              Загрузка локации и моделей...
+            </Text>
+          </div>
+        )}
         {flash && (
           <div
             style={{
@@ -1006,7 +1042,7 @@ function App() {
             style={{
               position: "absolute",
               inset: 0,
-              backgroundColor: `rgba(50, 50, 50, ${windSpeed / 150})`,
+              backgroundColor: `rgba(50, 50, 50, ${windSpeed / 250})`,
               pointerEvents: "none",
               zIndex: 4,
               transition: "background-color 0.3s ease",
