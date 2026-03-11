@@ -10,6 +10,7 @@ import {
 } from "antd";
 import { AntCloudOutlined, HomeOutlined } from "@ant-design/icons";
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
 
 const { Text } = Typography;
 const LOCATIONS = [
@@ -65,7 +66,7 @@ const BUILDINGS = [
     ],
   },
   {
-    id: "9570836438718935",
+    id: ["9570836438718935", "9570784863376063"],
     name: `Площадь у монумента "Байтерек"`,
     address: "Бульвар Нуржол, 14",
     phone: ["+7 (7172) 44‒64‒72"],
@@ -79,7 +80,26 @@ const BUILDINGS = [
   },
 ];
 
+const WEATHER_MODEL_IDS = [
+  "weather_model_1",
+  "weather_model_2",
+  "weather_model_3",
+  "weather_model_4",
+  "weather_model_5",
+  "weather_model_6",
+];
+
 function App() {
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isSnowing, setIsSnowing] = useState(false);
+  const [isRaining, setIsRaining] = useState(false);
+  const [isFoggy, setIsFoggy] = useState(false);
+  const [isWindy, setIsWindy] = useState(false);
+  const [windSpeed, setWindSpeed] = useState(15);
+  const [isStorming, setIsStorming] = useState(false);
+  const [flash, setFlash] = useState(false);
+  const windSpeedRef = useRef(windSpeed);
   const mapRef = useRef(null);
   const canvasRef = useRef(null);
   const sceneRef = useRef(null);
@@ -88,18 +108,12 @@ function App() {
   const particlesRef = useRef(null);
   const rainRef = useRef(null);
   const fogRef = useRef(null);
+  const lightningModelRef = useRef(null);
   const leavesRef = useRef(null);
+  const windRef = useRef(null);
   const animationIdRef = useRef(null);
   const pluginRef = useRef(null);
 
-  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
-
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isSnowing, setIsSnowing] = useState(false);
-  const [isRaining, setIsRaining] = useState(false);
-  const [isFoggy, setIsFoggy] = useState(false);
-  const [isStorming, setIsStorming] = useState(false);
-  const [flash, setFlash] = useState(false);
   const reloadWithLocation = ({ center, zoom }) => {
     const [lng, lat] = center;
 
@@ -113,7 +127,14 @@ function App() {
   };
 
   function showModal(building) {
-    const data = BUILDINGS.find((b) => b.id === building.id) || building;
+    const data =
+      BUILDINGS.find((b) => {
+        if (Array.isArray(b.id)) {
+          return b.id.includes(building.id);
+        }
+        return b.id === building.id;
+      }) || building;
+
     console.log(data.id);
     Modal.info({
       title: data.name || "Здание",
@@ -134,6 +155,7 @@ function App() {
       content: (
         <div>
           {data.address && <p>Адрес: {data.address}</p>}
+          {data.id && <p>id {data.id}</p>}
           {data.phone && <p>Телефон: {data.phone.join(", ")}</p>}
           {data.website && (
             <p>
@@ -179,12 +201,18 @@ function App() {
       ? "Дождь"
       : isSnowing
         ? "Снег"
-        : isFoggy
-          ? "Туман"
-          : "Ясно";
+        : isWindy
+          ? "Ветер"
+          : isFoggy
+            ? "Ветер"
+            : "Ясно";
 
   const temperature =
     isRaining || isStorming || isSnowing ? "-10" : isFoggy ? "+5" : "45%";
+
+  useEffect(() => {
+    windSpeedRef.current = windSpeed;
+  }, [windSpeed]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -197,6 +225,10 @@ function App() {
       zoom,
       pitch: 45,
       style: "faa3471a-6349-43ad-af33-0df9f30a7b94",
+      zoomControl: false,
+      disableDragging: true,
+      disableZoomOnScroll: true,
+      graphicsPreset: "light",
       key: import.meta.env.VITE_2GIS_KEY,
     });
     mapRef.current = map;
@@ -244,55 +276,186 @@ function App() {
     };
   }, []);
 
+  useEffect(() => {
+    const loader = new GLTFLoader();
+    loader.load("/models/molniya.glb", (gltf) => {
+      gltf.scene.traverse((child) => {
+        if (child.isMesh) {
+          child.material.emissive = new THREE.Color(0xffffff);
+          child.material.emissiveIntensity = 2;
+        }
+      });
+      lightningModelRef.current = gltf.scene;
+    });
+  }, []);
+  const triggerThreeJSLightning = () => {
+    if (!sceneRef.current || !lightningModelRef.current) return;
+
+    const scene = sceneRef.current;
+
+    const lightning = lightningModelRef.current.clone();
+    const x = (Math.random() - 0.5) * 2000;
+    const z = (Math.random() - 0.5) * 2000;
+    const y = 0;
+
+    lightning.position.set(x, y, z);
+
+    lightning.rotation.y = Math.random() * Math.PI * 2;
+    const scale = 50 + Math.random() * 50;
+    lightning.scale.set(scale, scale, scale);
+
+    scene.add(lightning);
+
+    setTimeout(() => {
+      scene.remove(lightning);
+      lightning.traverse((child) => {
+        if (child.isMesh) {
+          child.geometry.dispose();
+          child.material.dispose();
+        }
+      });
+    }, 150);
+  };
+
   const updateWeatherModel = () => {
     if (!pluginRef.current) return;
 
     const plugin = pluginRef.current;
-    const modelId = "weather_visual_model";
 
-    try {
-      plugin.removeModel(modelId);
-    } catch (e) {
-      console.log(e);
-    }
+    WEATHER_MODEL_IDS.forEach((id) => {
+      try {
+        plugin.removeModel(id);
+      } catch (e) {
+        console.log(e);
+      }
+    });
 
-    let modelConfig = {
-      url: "/models/low_poly_-_puddle.glb",
-      coords: [71.43045532242593, 51.12899761334831, 2],
-      scale: 0.2,
-    };
-
-    if (isSnowing) {
-      modelConfig = {
-        url: "/models/low_poly_-_puddle.glb",
-        coords: [71.43045532242593, 51.12899761334831, 2],
-        scale: 0.2,
-      };
-    } else if (isRaining || isStorming) {
-      modelConfig = {
-        url: "/models/low_poly_-_puddle.glb",
-        coords: [71.43045532242593, 51.12899761334831, 2],
-        scale: 0.3,
-      };
-    } else if (isFoggy) {
-      modelConfig = {
-        url: "/models/low_poly_-_puddle.glb",
-        coords: [71.43045532242593, 51.12899761334831, 2],
-        scale: 0.3,
-      };
-    }
-
-    plugin
-      .addModel({
-        modelId: modelId,
-        modelUrl: modelConfig.url,
-        coordinates: modelConfig.coords,
+    let modelsToLoad = [
+      {
+        modelId: "weather_model_1",
+        modelUrl: "/models/yurta.glb",
+        coordinates: [71.4307787666539, 51.127929644868516],
+        scale: 2,
         elevationMode: "relativeToGround",
-        scale: modelConfig.scale,
-        rotateZ: 0,
-        interactive: true,
-      })
-      .then(() => console.log("Модель обновлена для:", Weather));
+      },
+      {
+        modelId: "weather_model_2",
+        modelUrl: "/models/yurta.glb",
+        coordinates: [71.43103693618622, 51.128483807164685],
+        scale: 2,
+        elevationMode: "relativeToGround",
+      },
+      {
+        modelId: "weather_model_3",
+        modelUrl: "/models/yurta.glb",
+        coordinates: [71.430116505428, 51.128601213706474],
+        scale: 2,
+        elevationMode: "relativeToGround",
+      },
+      {
+        modelId: "weather_model_4",
+        modelUrl: "/models/yurta.glb",
+        coordinates: [71.42992568439715, 51.12807757870269],
+        scale: 2,
+        elevationMode: "relativeToGround",
+      },
+      {
+        modelId: "weather_model_5",
+        modelUrl: "/models/swing_model.glb",
+        coordinates: [71.43026242730781, 51.12769013181935],
+        scale: 3,
+        elevationMode: "relativeToGround",
+        rotateZ: 170,
+      },
+      {
+        modelId: "weather_model_6",
+        modelUrl: "/models/swing_model.glb",
+        coordinates: [71.43072264273502, 51.12889472836622],
+        scale: 3,
+        elevationMode: "relativeToGround",
+        rotateZ: -15,
+      },
+    ];
+
+    if (isRaining || isStorming) {
+      modelsToLoad = [
+        {
+          modelId: "weather_model_1",
+          modelUrl: "/models/low_poly_-_puddle.glb",
+          coordinates: [71.43045532242593, 51.12899761334831],
+          scale: 0.3,
+          elevationMode: "relativeToGround",
+        },
+        {
+          modelId: "weather_model_2",
+          modelUrl: "/models/low_poly_-_puddle.glb",
+          coordinates: [71.43045532242593, 51.12699761334831],
+          scale: 4,
+          elevationMode: "relativeToGround",
+        },
+      ];
+    } else if (isSnowing) {
+      modelsToLoad = [
+        {
+          modelId: "weather_model_1",
+          modelUrl: "/models/snow_man.glb",
+          coordinates: [71.43045532242593, 51.12799761334831],
+          scale: 15,
+          elevationMode: "relativeToGround",
+          rotateZ: 240,
+        },
+        {
+          modelId: "weather_model_2",
+          modelUrl: "/models/rocky_snow_pile.glb",
+          coordinates: [71.43045532242593, 51.12959761334831, -75],
+          scale: 100,
+          elevationMode: "relativeToGround",
+        },
+        {
+          modelId: "weather_model_3",
+          modelUrl: "/models/rocky_snow_pile.glb",
+          coordinates: [71.43195532242593, 51.1300000034831, -75],
+          scale: 100,
+          elevationMode: "relativeToGround",
+          rotateZ: 45,
+        },
+        {
+          modelId: "weather_model_4",
+          modelUrl: "/models/rocky_snow_pile.glb",
+          coordinates: [71.43045532242593, 51.12959761334831, -75],
+          scale: 100,
+          rotateZ: -45,
+          elevationMode: "relativeToGround",
+        },
+        // {
+        //   modelId: "weather_model_5",
+        //   modelUrl: "/models/rocky_snow_pile.glb",
+        //   coordinates: [71.43045532242593, 51.12959761334831, -75],
+        //   scale: 100,
+        //   elevationMode: "relativeToGround",
+        // },
+        // {
+        //   modelId: "weather_model_6",
+        //   modelUrl: "/models/rocky_snow_pile.glb",
+        //   coordinates: [71.43045532242593, 51.12959761334831, -75],
+        //   scale: 100,
+        //   elevationMode: "relativeToGround",
+        // },
+      ];
+    } else if (isFoggy) {
+      modelsToLoad = [];
+    }
+
+    if (modelsToLoad.length > 0) {
+      plugin
+        .addModels(modelsToLoad)
+        .then(() => {
+          console.log(modelsToLoad.length);
+        })
+        .catch((err) => {
+          console.error(err);
+        });
+    }
   };
 
   useEffect(() => {
@@ -319,8 +482,9 @@ function App() {
     if (isStorming) {
       const strike = () => {
         setFlash(true);
+        triggerThreeJSLightning();
         setTimeout(() => setFlash(false), 100);
-        timer = setTimeout(strike, Math.random() * 5000 + 2000);
+        timer = setTimeout(strike, Math.random() * 4000 + 1500);
       };
       strike();
     } else {
@@ -337,12 +501,18 @@ function App() {
     const distance = 700;
 
     const phi = THREE.MathUtils.degToRad(pitch);
-    const theta = THREE.MathUtils.degToRad(+rotation);
+    const theta = THREE.MathUtils.degToRad(rotation);
 
     cameraRef.current.position.set(
       distance * Math.sin(phi) * Math.sin(theta),
       distance * Math.cos(phi),
       distance * Math.sin(phi) * Math.cos(theta),
+    );
+
+    cameraRef.current.up.set(
+      -Math.cos(phi) * Math.sin(theta),
+      Math.sin(phi),
+      -Math.cos(phi) * Math.cos(theta),
     );
 
     cameraRef.current.lookAt(0, 0, 0);
@@ -417,6 +587,35 @@ function App() {
       });
       particlesRef.current = new THREE.Points(geometry, material);
       scene.add(particlesRef.current);
+    }
+    if (isWindy && !windRef.current) {
+      const windCount = 300;
+      const geometry = new THREE.BufferGeometry();
+      const positions = [];
+
+      for (let i = 0; i < windCount; i++) {
+        const x = Math.random() * 4000 - 2000;
+        const y = Math.random() * 1000 - 500;
+        const z = Math.random() * 3000 - 1500;
+
+        positions.push(x, y, z);
+        positions.push(x + 100, y, z);
+      }
+
+      geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(positions, 3),
+      );
+
+      const material = new THREE.LineBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.6,
+        linewidth: 1,
+      });
+
+      windRef.current = new THREE.LineSegments(geometry, material);
+      scene.add(windRef.current);
     }
 
     if ((isRaining || isStorming) && !rainRef.current) {
@@ -496,6 +695,26 @@ function App() {
         rainRef.current.geometry.attributes.position.needsUpdate = true;
       }
 
+      if (windRef.current) {
+        const pos = windRef.current.geometry.attributes.position.array;
+        const time = Date.now() * 0.002;
+
+        for (let i = 0; i < pos.length; i += 6) {
+          pos[i] -= windSpeedRef.current;
+          pos[i + 3] -= windSpeedRef.current;
+
+          const wave = Math.sin(pos[i] * 0.005 + time) * 20;
+          pos[i + 1] += wave * 0.1;
+          pos[i + 4] += wave * 0.1;
+
+          if (pos[i] < -2000) {
+            pos[i] = 2000;
+            pos[i + 3] = 2100;
+          }
+        }
+        windRef.current.geometry.attributes.position.needsUpdate = true;
+      }
+
       if (fogRef.current) {
         const pos = fogRef.current.geometry.attributes.position.array;
         for (let i = 0; i < pos.length; i += 3) {
@@ -535,8 +754,12 @@ function App() {
       sceneRef.current.remove(fogRef.current);
       fogRef.current = null;
     }
+    if (!isWindy && windRef.current) {
+      sceneRef.current.remove(windRef.current);
+      windRef.current = null;
+    }
 
-    if (!isSnowing && !isRaining && !isFoggy && !isStorming) {
+    if (!isSnowing && !isRaining && !isFoggy && !isStorming && !isWindy) {
       if (animationIdRef.current) cancelAnimationFrame(animationIdRef.current);
       animationIdRef.current = null;
       if (rendererRef.current) rendererRef.current.clear();
@@ -544,12 +767,12 @@ function App() {
   };
 
   useEffect(() => {
-    if (isSnowing || isRaining || isFoggy || isStorming) {
+    if (isSnowing || isRaining || isFoggy || isStorming || isWindy) {
       startWeather();
     } else {
       stopWeather();
     }
-  }, [isSnowing, isRaining, isFoggy, isStorming]);
+  }, [isSnowing, isRaining, isFoggy, isStorming, isWindy]);
 
   return (
     <ConfigProvider theme={{ token: { colorPrimary: "#1890ff" } }}>
@@ -673,7 +896,16 @@ function App() {
               <Text>Туман :</Text>
               <Switch checked={isFoggy} onChange={(val) => setIsFoggy(val)} />
             </div>
-
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <Text>Ветер :</Text>
+              <Switch checked={isWindy} onChange={(val) => setIsWindy(val)} />
+            </div>
             <Divider />
             <Space direction="vertical" style={{ width: "100%" }}>
               {MAP_STYLES.map((style) => (
@@ -717,6 +949,19 @@ function App() {
           <div style={{ marginBottom: 6 }}>Видимость: {visibility}</div>
           <div style={{ marginBottom: 6 }}>Влажность: {humidity}</div>
           <div style={{ marginBottom: 6 }}>Осадки: {precipitation}</div>
+          {isWindy && (
+            <div style={{ marginTop: 10 }}>
+              <Text color="white">Скорость ветра: </Text>
+              <input
+                type="range"
+                min="5"
+                max="50"
+                value={windSpeed}
+                onChange={(e) => setWindSpeed(Number(e.target.value))}
+                style={{ width: "100%" }}
+              />
+            </div>
+          )}
         </div>
         {(isRaining || isStorming) && (
           <div
@@ -753,6 +998,18 @@ function App() {
               backdropFilter: "blur(2px)",
               pointerEvents: "none",
               zIndex: 4,
+            }}
+          />
+        )}
+        {isWindy && (
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: `rgba(50, 50, 50, ${windSpeed / 150})`,
+              pointerEvents: "none",
+              zIndex: 4,
+              transition: "background-color 0.3s ease",
             }}
           />
         )}
